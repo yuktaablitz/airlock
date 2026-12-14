@@ -5,10 +5,9 @@ from __future__ import annotations
 import json
 import time
 
-from airlock.clients import ROOT
+from airlock.clients import STATE
 
-RUNS = ROOT / "runs"
-AUDIT, QUARANTINE = RUNS / "audit.jsonl", RUNS / "quarantine.jsonl"
+AUDIT, QUARANTINE = STATE / "audit.jsonl", STATE / "quarantine.jsonl"
 
 
 def write(screen_id: str, source: dict, rows: list[dict], removed: list[dict]) -> None:

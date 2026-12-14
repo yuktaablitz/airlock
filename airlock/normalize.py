@@ -11,13 +11,17 @@ from typing import Any
 
 def parse_document_ndi(path: str | Path) -> str:
     """NDI parse -> markdown, cached by file hash. Raises on any failure so callers can fall back."""
-    from airlock.clients import CACHE
+    from airlock.clients import LiveUnavailable, STATE_CACHE, cache_path
 
-    cached = CACHE / f"ndi-{hashlib.sha256(Path(path).read_bytes()).hexdigest()[:32]}.md"
+    name = f"ndi-{hashlib.sha256(Path(path).read_bytes()).hexdigest()[:32]}.md"
+    cached = cache_path(name)
     if cached.exists():
         return cached.read_text()
+    if not os.getenv("NACE_API_KEY"):
+        raise LiveUnavailable("New PDFs need Nace's document parser, and this demo has no API key for it. "
+                              "Try one of the sample invoices instead.")
     markdown = _ndi_parse(path)
-    cached.write_text(markdown)
+    (STATE_CACHE / name).write_text(markdown)
     return markdown
 
 

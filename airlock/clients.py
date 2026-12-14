@@ -17,8 +17,44 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
+# Saved model answers shipped with the repo (read-only on a serverless host) ...
 CACHE = ROOT / "runs" / "cache"
-CACHE.mkdir(parents=True, exist_ok=True)
+
+
+def _writable(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write-test"
+        probe.write_text("")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+# ... and a writable state folder for new answers, the audit log and the allow-list. Locally that's runs/; on a
+# read-only deployment (Vercel) it's /tmp/airlock, seeded once from the repo's copies so the dashboard isn't empty.
+STATE = Path(os.getenv("AIRLOCK_STATE_DIR", ROOT / "runs"))
+if not _writable(STATE):
+    STATE = Path("/tmp/airlock")
+    STATE.mkdir(parents=True, exist_ok=True)
+    for name in ("audit.jsonl", "quarantine.jsonl", "allow.jsonl"):
+        src, dst = ROOT / "runs" / name, STATE / name
+        if src.exists() and not dst.exists():
+            dst.write_bytes(src.read_bytes())
+STATE_CACHE = STATE / "cache"
+STATE_CACHE.mkdir(parents=True, exist_ok=True)
+
+
+def cache_path(name: str) -> Path:
+    """Where a cached answer lives: the shipped cache if it has it, otherwise the writable one."""
+    shipped = CACHE / name
+    return shipped if shipped.exists() else STATE_CACHE / name
+
+
+def live_available() -> bool:
+    """Both model keys are set, so text that isn't in the replay cache can be screened."""
+    return bool(os.getenv("NACE_API_KEY") and os.getenv("DEEPINFRA_API_KEY"))
 
 # drex.nace.ai is the Drex API host listed in nace-sdk; console.nace.ai sits behind a bot checkpoint under load.
 DREX_URL = os.getenv("DREX_URL", "https://drex.nace.ai/v1/systemone")
@@ -50,11 +86,15 @@ def http() -> httpx.AsyncClient:
 
 def _key(kind: str, body: dict) -> Path:
     h = hashlib.sha256((kind + json.dumps(body, sort_keys=True)).encode()).hexdigest()[:32]
-    return CACHE / f"{kind}-{h}.json"
+    return cache_path(f"{kind}-{h}.json")
 
 
 class ModelError(RuntimeError):
     pass
+
+
+class LiveUnavailable(ModelError):
+    """A model call missed the replay cache and no API key is configured for it."""
 
 
 async def post_json(kind: str, url: str, key_env: str, body: dict, *, retries: int = 3,
@@ -66,7 +106,11 @@ async def post_json(kind: str, url: str, key_env: str, body: dict, *, retries: i
     if use_cache and path.exists():
         data = json.loads(path.read_text())
         return data["response"], data["ms"], True
-    headers = {"Authorization": f"Bearer {os.environ[key_env]}", "Content-Type": "application/json"}
+    if not os.getenv(key_env):
+        raise LiveUnavailable(
+            "This demo replays saved model answers and has no API keys, so it can't screen new text live. "
+            "Run one of the built-in scenarios or samples, or run Airlock locally with your own keys.")
+    path = STATE_CACHE / path.name  # new answers always go to the writable cache
     last: Exception | None = None
     for attempt in range(retries):
         t0 = time.perf_counter()

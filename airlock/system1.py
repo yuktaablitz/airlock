@@ -13,7 +13,7 @@ from airlock.chunk import Chunk
 
 BATCH = 200
 from airlock.signals import HIDDEN  # set by signals.annotate from the NDI rendering
-ALLOW = clients.ROOT / "runs" / "allow.jsonl"
+ALLOW = clients.STATE / "allow.jsonl"
 
 # Criteria versions are experiment trials (see EXPERIMENTS.md); pick one with AIRLOCK_CRITERIA.
 CRITERIA = {

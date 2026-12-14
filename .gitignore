@@ -14,3 +14,5 @@ __pycache__/
 !runs/agent_bench*
 !runs/stats_*
 !runs/calibration_*
+# Saved model answers: shipped so the hosted demo can replay scenarios without API keys
+!runs/cache/

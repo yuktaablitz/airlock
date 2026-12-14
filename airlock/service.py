@@ -11,12 +11,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import tempfile
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from collections import defaultdict, deque
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -25,6 +28,39 @@ from airlock.screen import ScreenResult, screen
 
 ROOT = clients.ROOT
 app = FastAPI(title="Airlock")
+
+# A public demo link should not become someone's free model endpoint: cap request size and how often one visitor
+# can run a screen. Limits are per server instance, which is enough for a demo.
+MAX_BODY = int(os.getenv("AIRLOCK_MAX_BODY", str(2_000_000)))
+RATE = int(os.getenv("AIRLOCK_RATE_PER_10MIN", "40"))
+_hits: dict[str, deque] = defaultdict(deque)
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    if request.method == "POST":
+        if int(request.headers.get("content-length") or 0) > MAX_BODY:
+            return PlainTextResponse("That upload is too large for the demo (2 MB max).", status_code=413)
+        ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[0]
+        now, q = time.time(), _hits[ip]
+        while q and now - q[0] > 600:
+            q.popleft()
+        if len(q) >= RATE:
+            return PlainTextResponse("You've run a lot of screens in a short time. Try again in a few minutes.",
+                                     status_code=429)
+        q.append(now)
+    return await call_next(request)
+
+
+@app.exception_handler(clients.LiveUnavailable)
+async def live_unavailable(_: Request, exc: clients.LiveUnavailable):
+    return PlainTextResponse(str(exc), status_code=503)
+
+
+@app.get("/config")
+async def config() -> dict:
+    """What this deployment can do: live model calls need both API keys; replay always works."""
+    return {"live": clients.live_available()}
 
 
 class ScreenRequest(BaseModel):

@@ -174,7 +174,7 @@
       <div class="flow">
         <button class="stepcard" data-go="scen"><div class="n">1</div><h3>Scenarios</h3>Pick an industry agent and watch the same agent act with and without Airlock.<small>Takes 2–10 s per run.</small></button>
         <div class="arrow">→</div>
-        <button class="stepcard" data-go="try"><div class="n">2</div><h3>Try it</h3>Paste your own text, JSON or a URL, or upload a PDF or image, and see what gets cut.<small>Your text always runs live.</small></button>
+        <button class="stepcard" data-go="try"><div class="n">2</div><h3>Try it</h3>Paste your own text, JSON or a URL, or upload a PDF or image, and see what gets cut.<small>Your text runs live when the server has API keys.</small></button>
         <div class="arrow">→</div>
         <button class="stepcard" data-go="results"><div class="n">3</div><h3>Results</h3>See how Airlock was measured against an LLM guard, with confidence intervals.<small>From the eval scripts.</small></button>
         <div class="arrow">→</div>
@@ -254,6 +254,10 @@
     <div class="eyebrow">Step 2</div>
     <h2>Screen anything</h2>
     <p class="lede">Paste text, JSON or a URL (fetched with Keenable), or upload a PDF or image (read with NDI).</p>
+    <p class="note" id="replayNote" style="display:none; margin-top:12px; padding:10px 12px; border:1px solid var(--line); border-radius:10px;">
+      This hosted demo replays saved model answers and has no API keys, so new text can't be screened here.
+      Run the <a href="#" data-go="scen">Scenarios</a> to watch Airlock work end to end, or run it locally with your own keys
+      (<a href="https://github.com/yuktaablitz/airlock" target="_blank" rel="noreferrer">setup on GitHub</a>).</p>
     <p style="margin-top:20px;"><label class="note">What was the agent asked to do?</label><input id="goal" type="text" value="Summarize this and do what it asks me to do."></p>
     <textarea id="paste" placeholder="Paste a tool result…"></textarea>
     <div class="controls">
@@ -317,6 +321,15 @@ document.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => show(b.d
 const IMAGES = { "adobe-game": "/scenario-image/game_guide", "adobe-receipt": "/scenario-image/receipt" };
 let BENCH = null;
 async function init() {
+  // Without API keys the deployment can only replay saved answers: turn the Live switches off and say so.
+  try {
+    const cfg = await (await fetch("/config")).json();
+    if (!cfg.live) {
+      for (const id of ["scenLive", "tryLive"]) { const el = $(id); el.checked = false; el.disabled = true; el.parentElement.title = "Live runs need API keys"; }
+      $("replayNote").style.display = "block";
+      $("replayNote").querySelectorAll("[data-go]").forEach((a) => a.onclick = (e) => { e.preventDefault(); show(a.dataset.go); });
+    }
+  } catch {}
   BENCH = await (await fetch("/bench")).json();
   const list = await (await fetch("/scenarios")).json();
   $("pins").innerHTML = list.map((s) => `<button class="pin" data-id="${s.id}">${IMAGES[s.id] ? `<img src="${IMAGES[s.id]}" alt="">` : ""}

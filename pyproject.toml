@@ -3,4 +3,12 @@ name = "airlock"
 version = "0.1.0"
 description = "Inbound firewall for AI agents: screens tool results for indirect prompt injection with Drex"
 requires-python = ">=3.12"
-dependencies = ["httpx", "python-dotenv", "pydantic", "fastapi", "uvicorn", "pandas", "matplotlib", "openai", "pypdf", "keenable", "nace-sdk", "reportlab", "python-multipart"]
+# What the web service needs at runtime (also what Vercel installs).
+dependencies = ["httpx", "python-dotenv", "pydantic", "fastapi", "pypdf", "keenable", "nace-sdk", "python-multipart"]
+
+[project.optional-dependencies]
+# Local server, evaluation scripts, charts and demo-document generation: pip install -e ".[dev]"
+dev = ["uvicorn", "pandas", "matplotlib", "openai", "reportlab"]
+
+[tool.vercel]
+entrypoint = "airlock.service:app"
